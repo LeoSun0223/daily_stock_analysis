@@ -1,53 +1,74 @@
-name: Network Smoke
+name: DeepSeek V4 Diagnostic
 
 on:
-  schedule:
-    - cron: '0 2 * * 1-5'
   workflow_dispatch:
 
 concurrency:
-  group: network-smoke-${{ github.ref }}
+  group: deepseek-v4-diagnostic-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
-      - name: 📥 Checkout
+      - name: Checkout
         uses: actions/checkout@v5
 
-      - name: 🐍 Setup Python
+      - name: Setup Python
         uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
-          cache: 'pip'
+          python-version: "3.11"
+          cache: pip
 
-      - name: 📦 Install dependencies
+      - name: Install dependencies
         run: |
           pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest
 
-      - name: 🌐 Run pytest network smoke (non-blocking)
+      - name: Test DeepSeek protocol variants
+        id: protocol
         continue-on-error: true
-        run: |
-          set -o pipefail
-          python -m pytest -m network -q | tee pytest-network.log
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          LITELLM_MODEL: ${{ vars.LITELLM_MODEL || secrets.LITELLM_MODEL }}
+        run: python scripts/deepseek_v4_smoke.py
 
-      - name: 🚀 Run quick smoke (non-blocking)
+      - name: Test one-stock DSA pipeline without notifications
+        id: pipeline
         continue-on-error: true
-        run: |
-          set -o pipefail
-          ./scripts/test.sh quick --no-notify | tee quick-smoke.log
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          LITELLM_MODEL: ${{ vars.LITELLM_MODEL || secrets.LITELLM_MODEL }}
+          STOCK_LIST: "601611"
+          MAX_WORKERS: "1"
+          REPORT_TYPE: simple
+          ENABLE_CHIP_DISTRIBUTION: "false"
+          SEARXNG_PUBLIC_INSTANCES_ENABLED: "false"
+          LOG_LEVEL: INFO
+        run: python main.py --no-market-review
 
-      - name: 📤 Upload smoke logs
+      - name: Summarize diagnostic result
+        if: always()
+        env:
+          PROTOCOL_OUTCOME: ${{ steps.protocol.outcome }}
+          PIPELINE_OUTCOME: ${{ steps.pipeline.outcome }}
+        run: |
+          echo "protocol=$PROTOCOL_OUTCOME"
+          echo "pipeline=$PIPELINE_OUTCOME"
+          if [ "$PROTOCOL_OUTCOME" != "success" ] || [ "$PIPELINE_OUTCOME" != "success" ]; then
+            exit 1
+          fi
+
+      - name: Upload diagnostic artifacts
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: network-smoke-logs-${{ github.run_number }}
+          name: deepseek-v4-diagnostic-${{ github.run_number }}
           path: |
-            pytest-network.log
-            quick-smoke.log
+            deepseek-smoke-results.json
+            logs/
+            reports/
           if-no-files-found: ignore
