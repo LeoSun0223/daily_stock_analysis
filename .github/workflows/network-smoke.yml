@@ -36,13 +36,14 @@ jobs:
           LITELLM_MODEL: ${{ vars.LITELLM_MODEL || secrets.LITELLM_MODEL }}
         run: python scripts/deepseek_v4_smoke.py
 
-      - name: Test one-stock DSA pipeline without notifications
+      - name: Test failed-stock batch with thinking disabled
         id: pipeline
         continue-on-error: true
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-          LITELLM_MODEL: ${{ vars.LITELLM_MODEL || secrets.LITELLM_MODEL }}
-          STOCK_LIST: "601611"
+          LITELLM_CONFIG: scripts/deepseek_v4_nonthinking.yaml
+          LITELLM_MODEL: deepseek-v4-flash-nonthinking
+          STOCK_LIST: "588200,518880,600909,600584,513310,515650,300408,601168"
           MAX_WORKERS: "1"
           REPORT_TYPE: simple
           ENABLE_CHIP_DISTRIBUTION: "false"
